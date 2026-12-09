@@ -1,0 +1,743 @@
+<!doctype html>
+<!--
+  video-digest starter. Copy to <out_dir>/note.html, then restructure freely.
+  Offline rule: no external scripts, stylesheets, fonts, or images. Only <a href> links may point online.
+
+  Two tabs:
+    思维导图     - drawn automatically from the section cards (no extra content to write):
+                   root = h1 (or [data-mm-root]), branches = .card h2 (or card[data-mm]),
+                   leaves = the <b> label at the start of each takeaway <li> (or li[data-mm]).
+                   For a custom map, define window.MINDMAP = {label, children:[{label, target, children:[{label}]}]}
+                   in a <script> placed BEFORE the main script.
+    卡片与时间线 - timeline + one card per section.
+  Optional components with ready CSS: .grid-2, .stats/.stat, .note, .flow, table, .chip.
+-->
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>【中文标题】· 视频摘要</title>
+<style>
+  :root {
+    --bg: #f6f6f3; --surface: #ffffff; --text: #1f2328; --muted: #646c75;
+    --border: #e2e2dd; --accent: #2f6feb; --accent-soft: #e9f0fd; --flash: #fff3cf;
+    --good: #1a7f37; --warn: #b35900; --radius: 12px;
+    --note-bg: #f4ead7; --note-input: #fffaf2; --note-line: #e3d3b6;
+    --font: "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", "Segoe UI", system-ui, sans-serif;
+    --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111317; --surface: #1a1d23; --text: #e5e7eb; --muted: #9aa3ad;
+      --border: #2c3139; --accent: #79a8ff; --accent-soft: #1c2a42; --flash: #3b3320;
+      --good: #4ac26b; --warn: #f0a050;
+      --note-bg: #3a3226; --note-input: #2a241c; --note-line: #5c4e3a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.75 var(--font); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  .page { max-width: 1180px; margin: 0 auto; padding: 36px 20px 72px; }
+
+  /* Header */
+  .hero { position: relative; padding-right: 120px; }
+  .hero h1 { font-size: 1.75rem; line-height: 1.35; margin: 0 0 4px; }
+  .hero .orig { color: var(--muted); margin: 0 0 12px; }
+  .chip { display: inline-block; padding: 2px 10px; margin: 0 6px 6px 0; border: 1px solid var(--border);
+          border-radius: 999px; font-size: .85rem; color: var(--muted); background: var(--surface); }
+  .thesis { margin: 18px 0 24px; padding: 16px 20px; border-left: 4px solid var(--accent);
+            background: var(--surface); border-radius: 0 var(--radius) var(--radius) 0; font-size: 1.05rem; }
+
+  /* Key takeaways */
+  .takeaways { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+               padding: 18px 22px; margin-bottom: 28px; }
+  .takeaways h2 { margin: 0 0 8px; font-size: 1.15rem; }
+  .takeaways ol { margin: 0; padding-left: 1.3em; }
+  .takeaways li { margin: 6px 0; }
+
+  /* Tabs */
+  .tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; border-bottom: 1px solid var(--border);
+          margin-bottom: 20px; }
+  .tabs button { font: inherit; padding: 8px 16px; border: 0; border-bottom: 3px solid transparent;
+                 background: none; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+  .tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  .tabs .tab-link { margin-left: auto; font-size: .9rem; }
+
+  /* Mind map */
+  .mm-toolbar { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; align-items: center; }
+  .mm-toolbar .hint { color: var(--muted); font-size: .82rem; margin-left: auto; }
+  .btn { font: inherit; font-size: .85rem; padding: 4px 12px; border-radius: 8px; cursor: pointer;
+         border: 1px solid var(--border); background: var(--surface); color: var(--text); }
+  .mm-wrap { overflow: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+             padding: 12px; max-height: 80vh; }
+  #mindmap { display: block; margin: 0 auto; }
+  #mindmap text { fill: var(--text); font-family: var(--font); }
+  #mindmap .root text { fill: #fff; }
+  #mindmap .time { fill: var(--muted); font-family: var(--mono); }
+  #mindmap .sec, #mindmap .leaf { cursor: pointer; }
+  #mindmap .leaf:hover rect { fill-opacity: .12; }
+  #mindmap .badge text { fill: #fff; font-size: 11px; }
+
+  /* Layout: timeline + sections */
+  .layout { display: grid; grid-template-columns: 270px 1fr; gap: 28px; align-items: start; }
+  nav.timeline { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow: auto; padding-right: 4px; }
+  nav.timeline h2 { font-size: .95rem; color: var(--muted); margin: 0 0 10px; }
+  nav.timeline ol { list-style: none; margin: 0; padding: 0 0 0 12px; border-left: 2px solid var(--border); }
+  nav.timeline a { display: block; position: relative; padding: 6px 10px; margin: 2px 0; border-radius: 8px;
+                   color: var(--text); line-height: 1.45; }
+  nav.timeline a::before { content: ""; position: absolute; left: -19px; top: 13px; width: 10px; height: 10px;
+                           border-radius: 50%; background: var(--surface); border: 2px solid var(--border); }
+  nav.timeline a.active { background: var(--accent-soft); text-decoration: none; }
+  nav.timeline a.active::before { border-color: var(--accent); background: var(--accent); }
+  nav.timeline .t { display: block; font: 12px/1.4 var(--mono); color: var(--muted); }
+
+  .controls { text-align: right; margin-bottom: 10px; }
+
+  .card { display: grid; grid-template-columns: 1fr; gap: 8px 22px; position: relative;
+          align-items: start; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+          padding: 20px 24px; margin-bottom: 18px; scroll-margin-top: 16px; transition: background .8s; }
+  .card.note-open { grid-template-columns: minmax(0, 1.15fr) minmax(220px, .85fr); }
+  .card-main { min-width: 0; }
+  .card:not(.note-open) .card-main { padding-right: 96px; }
+  .add-note { position: absolute; top: 16px; right: 16px; z-index: 1; }
+  .card.note-open .add-note { display: none; }
+  .note-pad { position: relative; min-width: 0; background: var(--note-bg); border: 1px solid var(--note-line);
+              border-radius: 10px; padding: 28px 8px 12px 14px; }
+  .note-pad[hidden] { display: none; }
+  .note-row, .note-body { display: contents; }
+  .note-input { display: block; width: 100%; min-height: 148px; max-height: 280px; resize: vertical; padding: 0 8px 0 0;
+                border: 0; background: transparent; color: var(--text); font: 14px/1.65 var(--font); }
+  .note-input[hidden] { display: none; }
+  .note-input:focus { outline: none; }
+  .note-toggle { position: absolute; top: 8px; right: 12px; z-index: 1; margin: 0; padding: 0; border: 0;
+                 background: transparent; color: #8d7356; font: 12px/1 var(--font); cursor: pointer; }
+  .note-toggle:hover { color: var(--text); }
+  .note-preview::-webkit-scrollbar, .note-input::-webkit-scrollbar { width: 6px; height: 6px; background: transparent; }
+  .note-preview::-webkit-scrollbar-track, .note-input::-webkit-scrollbar-track { background: transparent; }
+  .note-preview::-webkit-scrollbar-thumb, .note-input::-webkit-scrollbar-thumb { background: #d5d0c8; border-radius: 999px; }
+  .note-preview::-webkit-scrollbar-button, .note-input::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+  .note-preview { max-height: 280px; overflow-y: auto; padding-right: 8px; font-size: .92rem; line-height: 1.65; overflow-wrap: anywhere; }
+  .note-preview[hidden] { display: none; }
+  .note-preview .note-empty { margin: 0; color: var(--muted); }
+  .note-preview h1, .note-preview h2, .note-preview h3 { font-size: 1rem; line-height: 1.4; margin: 8px 0 4px; }
+  .note-preview p, .note-preview ul, .note-preview ol, .note-preview blockquote, .note-preview pre { margin: 6px 0; }
+  .page-save { position: absolute; top: 0; right: 0; }
+  .save-hint { position: absolute; top: 42px; right: 0; width: 220px; margin: 0; text-align: right; color: var(--muted); font-size: .82rem; }
+  .editable:focus { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 6px; }
+  .card.flash { background: var(--flash); }
+  .card h2 { font-size: 1.2rem; margin: 0 0 2px; }
+  .card .range { font: 13px/1.4 var(--mono); }
+  .card .tx { font-size: .85rem; margin-left: 10px; }
+  .card ul { margin: 12px 0 0; padding-left: 1.2em; }
+  .card li { margin: 5px 0; }
+  .card details { margin-top: 12px; border-top: 1px dashed var(--border); padding-top: 8px; }
+  .card summary { cursor: pointer; color: var(--muted); font-size: .9rem; }
+
+  /* Optional components */
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 12px; }
+  .grid-2 > div { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 12px; }
+  .stat { flex: 1 1 140px; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px; }
+  .stat b { display: block; font-size: 1.4rem; color: var(--accent); }
+  .stat span { font-size: .85rem; color: var(--muted); }
+  .note { margin-top: 12px; padding: 8px 12px; border-left: 3px solid var(--warn); font-size: .92rem; color: var(--muted); }
+  .flow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+  .flow > div { border: 1px solid var(--accent); border-radius: 10px; padding: 6px 12px; background: var(--accent-soft); }
+  .flow > i { font-style: normal; color: var(--muted); }
+  table { border-collapse: collapse; width: 100%; margin-top: 12px; font-size: .95rem; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--accent-soft); }
+
+  footer { margin-top: 40px; color: var(--muted); font-size: .85rem; text-align: center; }
+
+  @media (max-width: 860px) {
+    .layout { grid-template-columns: 1fr; }
+    nav.timeline { position: static; max-height: none; }
+    .grid-2 { grid-template-columns: 1fr; }
+    .card, .card.note-open { grid-template-columns: 1fr; }
+    .hero { padding-right: 0; }
+    .page-save, .save-hint { position: static; width: auto; }
+    .page-save { float: right; margin: 0 0 8px 12px; }
+  }
+  @media print {
+    body { background: #fff; color: #000; }
+    .tabs, .mm-toolbar, nav.timeline, .note-input, .note-toggle, .add-note, .page-save, .save-hint { display: none; }
+    .note-preview { max-height: none; overflow: visible; }
+    .panel[hidden] { display: block !important; }
+    .mm-wrap { max-height: none; overflow: visible; border: 0; }
+    #panel-map { break-after: page; }
+    .layout { display: block; }
+    .card, .takeaways { break-inside: avoid; border-color: #bbb; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <header class="hero">
+    <button class="btn page-save" id="save-notes" type="button">更新笔记</button>
+    <p class="save-hint" id="note-status" hidden></p>
+    <h1>【中文标题】</h1>
+    <p class="orig">【原标题（非中文视频时）】</p>
+    <span class="chip">【频道】</span>
+    <span class="chip">时长 【h:mm:ss】</span>
+    <span class="chip"><a href="https://www.youtube.com/watch?v=VIDEO_ID">在 YouTube 观看</a></span>
+    <div class="thesis">【一到两句话：视频的核心论点或结论】</div>
+  </header>
+
+  <section class="takeaways">
+    <h2>核心收获</h2>
+    <ol>
+      <li>【最重要的收获 1】</li>
+      <li>【收获 2】</li>
+      <li>【收获 3】</li>
+    </ol>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="map" aria-selected="true">思维导图</button>
+    <button type="button" role="tab" data-tab="cards" aria-selected="false">卡片与时间线</button>
+    <!-- Remove this link if transcript.html is not produced -->
+    <a class="tab-link" href="transcript.html">完整文字稿与翻译 →</a>
+  </div>
+
+  <section class="panel" id="panel-map" role="tabpanel">
+    <div class="mm-toolbar">
+      <button class="btn" type="button" data-mm-act="expand">全部展开</button>
+      <button class="btn" type="button" data-mm-act="collapse">全部折叠</button>
+      <button class="btn" type="button" data-mm-act="out">−</button>
+      <button class="btn" type="button" data-mm-act="in">＋</button>
+      <button class="btn" type="button" data-mm-act="fit">适应宽度</button>
+      <span class="hint">单击分支：折叠 / 展开 · 单击要点：跳到对应卡片</span>
+    </div>
+    <div class="mm-wrap"><svg id="mindmap" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="思维导图"></svg></div>
+  </section>
+
+  <section class="panel" id="panel-cards" role="tabpanel" hidden>
+    <div class="layout">
+      <nav class="timeline" aria-label="章节时间线">
+        <h2>时间线</h2>
+        <ol>
+          <!-- One entry per section; href must match a card id -->
+          <li><a href="#s1"><span class="t">00:00</span>【章节 1 标题】</a></li>
+          <li><a href="#s2"><span class="t">05:12</span>【章节 2 标题】</a></li>
+        </ol>
+      </nav>
+
+      <main>
+
+        <!-- One card per section. Start each takeaway with a short <b> label: it becomes the mind-map leaf. -->
+        <article class="card" id="s1">
+          <h2>【章节 1 标题】</h2>
+          <a class="range" href="https://www.youtube.com/watch?v=VIDEO_ID&t=0s">00:00 – 05:12</a>
+          <a class="tx" href="transcript.html?card=s1#P001">文字稿 →</a>
+          <ul>
+            <li><b>【短标签】</b>：【具体说明，含数字或例子】</li>
+            <li><b>【短标签】</b>：【具体说明】</li>
+          </ul>
+          <details>
+            <summary>展开细节</summary>
+            <p>【补充：例子、引用、数据、推理过程】</p>
+          </details>
+        </article>
+
+        <article class="card" id="s2">
+          <h2>【章节 2 标题】</h2>
+          <a class="range" href="https://www.youtube.com/watch?v=VIDEO_ID&t=312s">05:12 – 12:40</a>
+          <a class="tx" href="transcript.html?card=s2#P006">文字稿 →</a>
+          <ul>
+            <li><b>【短标签】</b>：【具体说明】</li>
+          </ul>
+        </article>
+      </main>
+    </div>
+  </section>
+
+  <footer>由 video-digest 生成 · 【生成日期】 · 基于 【YouTube 原生字幕 / AI 转录】</footer>
+</div>
+
+<script type="application/json" id="card-notes">{"savedAt":0,"notes":{}}</script>
+<script>
+  let summaryEdited = false;
+  // ---------- Tabs ----------
+  const tabs = [...document.querySelectorAll('.tabs [data-tab]')];
+  function showTab(name) {
+    tabs.forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === name)));
+    document.getElementById('panel-map').hidden = name !== 'map';
+    document.getElementById('panel-cards').hidden = name !== 'cards';
+    if (name === 'map') {
+      if (summaryEdited) { summaryEdited = false; MindMap.refresh(); }
+      else MindMap.render(true);
+    }
+  }
+  tabs.forEach(b => b.addEventListener('click', () => showTab(b.dataset.tab)));
+
+  function openCard(id) {
+    const card = document.getElementById(id);
+    if (!card) return;
+    showTab('cards');
+    card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    history.replaceState(null, '', '#' + id);
+    card.classList.add('flash');
+    setTimeout(() => card.classList.remove('flash'), 1200);
+  }
+
+  // ---------- Timeline: click to scroll, highlight the section in view ----------
+  const links = [...document.querySelectorAll('nav.timeline a[href^="#"]')];
+  links.forEach(a => a.addEventListener('click', e => { e.preventDefault(); openCard(a.getAttribute('href').slice(1)); }));
+  const nav = document.querySelector('nav.timeline');
+  const byId = new Map(links.map(a => [a.getAttribute('href').slice(1), a]));
+  const io = new IntersectionObserver(entries => {
+    entries.forEach(en => {
+      if (!en.isIntersecting) return;
+      links.forEach(l => l.classList.remove('active'));
+      const link = byId.get(en.target.id);
+      if (!link) return;
+      link.classList.add('active');
+      // Only the sticky timeline itself is scrolled, never the page.
+      if (nav && nav.scrollHeight > nav.clientHeight) nav.scrollTop = link.offsetTop - nav.clientHeight / 2;
+    });
+  }, { rootMargin: '-15% 0px -75% 0px' });
+  document.querySelectorAll('.card[id]').forEach(c => io.observe(c));
+
+  // ---------- Editable summary + per-card notes ----------
+  const MindMap = (() => {
+    const svg = document.getElementById('mindmap');
+    const NS = 'http://www.w3.org/2000/svg';
+    const COLORS = ['#e8590c', '#2f9e44', '#1c7ed6', '#ae3ec9', '#f08c00', '#0c8599', '#d6336c', '#5c940d', '#4263eb', '#c2255c'];
+    const STYLE = [
+      { size: 18, weight: 700, maxW: 240, lines: 4, px: 16, py: 10 },  // root
+      { size: 15, weight: 600, maxW: 200, lines: 3, px: 12, py: 7 },   // section
+      { size: 13.5, weight: 400, maxW: 230, lines: 2, px: 8, py: 4 },  // leaf
+    ];
+    const GAP_SEC = 26, GAP_LEAF = 6, HGAP_1 = 70, HGAP_2 = 46, PAD = 24;
+    const font = getComputedStyle(document.documentElement).getPropertyValue('--font');
+    const ctx = document.createElement('canvas').getContext('2d');
+    const measure = (t, s) => { ctx.font = `${s.weight} ${s.size}px ${font}`; return ctx.measureText(t).width; };
+    let data = null, zoom = null;
+
+    function fromCards() {
+      if (window.MINDMAP) return window.MINDMAP;
+      const rootEl = document.querySelector('[data-mm-root]') || document.querySelector('.hero h1');
+      return {
+        label: rootEl ? rootEl.textContent.trim() : '视频',
+        children: [...document.querySelectorAll('.card[id]')].map(c => ({
+          label: c.dataset.mm || (c.querySelector('h2') || c).textContent.trim(),
+          time: ((c.querySelector('.range') || {}).textContent || '').split(/[–-]/)[0].trim(),
+          target: c.id,
+          children: [...c.querySelectorAll(':scope > .card-main > ul > li, :scope > ul > li')].map(li => ({
+            label: (li.dataset.mm || (li.querySelector('b') || li).textContent).trim().replace(/[：:]$/, ''),
+            target: c.id,
+          })),
+        })),
+      };
+    }
+
+    function wrap(text, s) {
+      const chars = [...text], out = [];
+      let i = 0;
+      while (i < chars.length && out.length < s.lines) {
+        let j = i, line = [];
+        while (j < chars.length && measure(line.join('') + chars[j], s) <= s.maxW) line.push(chars[j++]);
+        if (!line.length) line.push(chars[j++]);
+        // Avoid splitting a Latin word: back up to the last space when possible.
+        if (j < chars.length && /\w/.test(chars[j]) && /\w/.test(line[line.length - 1])) {
+          const sp = line.lastIndexOf(' ');
+          if (sp > 0) { j = i + sp + 1; line = line.slice(0, sp); }
+        }
+        out.push(line.join('').trim());
+        i = j;
+        while (chars[i] === ' ') i++;
+      }
+      if (i < chars.length) out[out.length - 1] = out[out.length - 1].slice(0, -1) + '…';
+      return out;
+    }
+
+    function prep(n, depth) {
+      const s = STYLE[Math.min(depth, 2)];
+      n.depth = depth; n.s = s;
+      n.lines = wrap(n.label || '', s);
+      n.w = Math.max(...n.lines.map(l => measure(l, s)), 20) + 2 * s.px;
+      n.h = n.lines.length * s.size * 1.45 + 2 * s.py;
+      (n.children || []).forEach(c => prep(c, depth + 1));
+    }
+
+    const kids = n => (n.collapsed ? [] : n.children || []);
+    const blockH = n => {
+      const k = kids(n);
+      return k.length ? Math.max(n.h, k.reduce((a, c) => a + c.h, 0) + GAP_LEAF * (k.length - 1)) : n.h;
+    };
+
+    function placeSide(secs, dir, root) {
+      const total = secs.reduce((a, s) => a + blockH(s), 0) + GAP_SEC * Math.max(0, secs.length - 1);
+      let y = -total / 2;
+      const edge = dir > 0 ? root.w / 2 + HGAP_1 : -root.w / 2 - HGAP_1;
+      secs.forEach(s => {
+        const bh = blockH(s);
+        s.dir = dir; s.cy = y + bh / 2; s.x = dir > 0 ? edge : edge - s.w;
+        const k = kids(s);
+        let ky = s.cy - (k.reduce((a, c) => a + c.h, 0) + GAP_LEAF * Math.max(0, k.length - 1)) / 2;
+        const lx = dir > 0 ? s.x + s.w + HGAP_2 : s.x - HGAP_2;
+        k.forEach(c => { c.dir = dir; c.cy = ky + c.h / 2; c.x = dir > 0 ? lx : lx - c.w; ky += c.h + GAP_LEAF; });
+        y += bh + GAP_SEC;
+      });
+    }
+
+    const el = (tag, attrs, parent) => {
+      const e = document.createElementNS(NS, tag);
+      for (const k in attrs) e.setAttribute(k, attrs[k]);
+      if (parent) parent.appendChild(e);
+      return e;
+    };
+    const curve = (x1, y1, x2, y2) => { const m = (x1 + x2) / 2; return `M${x1},${y1} C${m},${y1} ${m},${y2} ${x2},${y2}`; };
+
+    function drawNode(g, n, color) {
+      const s = n.s, y = n.cy - n.h / 2;
+      const rect = el('rect', { x: n.x, y, width: n.w, height: n.h, rx: n.depth === 2 ? 6 : 10 }, g);
+      if (n.depth === 0) rect.setAttribute('style', 'fill: var(--accent)');
+      else if (n.depth === 1) Object.assign(rect.style, { fill: color, fillOpacity: .14, stroke: color, strokeWidth: 1.5 });
+      else Object.assign(rect.style, { fill: color, fillOpacity: 0 });
+      const t = el('text', { 'font-size': s.size, 'font-weight': s.weight }, g);
+      n.lines.forEach((line, i) => {
+        const ts = el('tspan', { x: n.x + s.px, y: y + s.py + s.size * (1.45 * i + 1.05) }, t);
+        ts.textContent = line;
+      });
+      el('title', {}, g).textContent = n.label;
+    }
+
+    function render(refit) {
+      if (!svg || svg.closest('[hidden]')) return;
+      if (!data) {
+        data = fromCards(); prep(data, 0);
+        // Very many leaves would make a very tall map: start with branches folded.
+        const leaves = data.children.reduce((a, c) => a + (c.children || []).length, 0);
+        if (leaves > 60) data.children.forEach(c => { c.collapsed = true; });
+      }
+      const root = data, secs = root.children || [];
+      root.x = -root.w / 2; root.cy = 0;
+      const half = Math.ceil(secs.length / 2);
+      placeSide(secs.slice(0, half), 1, root);
+      placeSide(secs.slice(half).reverse(), -1, root);   // left side bottom-up keeps clockwise order
+
+      svg.replaceChildren();
+      const gLinks = el('g', {}, svg), gNodes = el('g', {}, svg);
+      const all = [root];
+      secs.forEach((s, i) => {
+        const color = COLORS[i % COLORS.length];
+        const x1 = s.dir > 0 ? root.x + root.w : root.x;
+        const x2 = s.dir > 0 ? s.x : s.x + s.w;
+        el('path', { d: curve(x1, 0, x2, s.cy), fill: 'none', stroke: color, 'stroke-width': 2.5 }, gLinks);
+        const g = el('g', { class: 'sec' }, gNodes);
+        drawNode(g, s, color);
+        if (s.time) el('text', { class: 'time', x: s.dir > 0 ? s.x + 2 : s.x + s.w - 2, y: s.cy - s.h / 2 - 5,
+                                 'font-size': 11, 'text-anchor': s.dir > 0 ? 'start' : 'end' }, g).textContent = s.time;
+        g.addEventListener('click', () => { s.collapsed = !s.collapsed; render(false); });
+        all.push(s);
+        const hidden = (s.children || []).length;
+        if (s.collapsed && hidden) {
+          const bx = s.dir > 0 ? s.x + s.w + 12 : s.x - 12;
+          const b = el('g', { class: 'badge' }, g);
+          el('circle', { cx: bx, cy: s.cy, r: 10, fill: color }, b);
+          el('text', { x: bx, y: s.cy + 4, 'text-anchor': 'middle' }, b).textContent = hidden;
+        }
+        kids(s).forEach(c => {
+          const sx = s.dir > 0 ? s.x + s.w : s.x;
+          const cx = c.dir > 0 ? c.x : c.x + c.w;
+          el('path', { d: curve(sx, s.cy, cx, c.cy), fill: 'none', stroke: color, 'stroke-width': 1.5, 'stroke-opacity': .8 }, gLinks);
+          const lg = el('g', { class: 'leaf' }, gNodes);
+          drawNode(lg, c, color);
+          el('line', { x1: c.x, y1: c.cy + c.h / 2, x2: c.x + c.w, y2: c.cy + c.h / 2, stroke: color, 'stroke-width': 1.5 }, lg);
+          lg.addEventListener('click', () => openCard(c.target || s.target));
+          all.push(c);
+        });
+      });
+      const rg = el('g', { class: 'root' }, gNodes);
+      drawNode(rg, root);
+
+      const minX = Math.min(...all.map(n => n.x)) - PAD, maxX = Math.max(...all.map(n => n.x + n.w)) + PAD;
+      const minY = Math.min(...all.map(n => n.cy - n.h / 2)) - PAD - 14, maxY = Math.max(...all.map(n => n.cy + n.h / 2)) + PAD;
+      const w = maxX - minX, h = maxY - minY;
+      svg.setAttribute('viewBox', `${minX} ${minY} ${w} ${h}`);
+      if (refit || zoom === null) {
+        const avail = svg.parentElement.clientWidth - 24;
+        zoom = avail > 0 ? Math.min(1, avail / w) : 1;
+      }
+      svg.setAttribute('width', w * zoom);
+      svg.setAttribute('height', h * zoom);
+    }
+
+    document.querySelectorAll('[data-mm-act]').forEach(b => b.addEventListener('click', () => {
+      const a = b.dataset.mmAct;
+      if (!data) return;
+      if (a === 'expand' || a === 'collapse') data.children.forEach(c => { c.collapsed = a === 'collapse'; });
+      if (a === 'in') zoom = Math.min(zoom * 1.2, 3);
+      if (a === 'out') zoom = Math.max(zoom / 1.2, 0.2);
+      render(a === 'fit');
+    }));
+    window.addEventListener('resize', () => render(true));
+    return { render, refresh() { data = null; render(true); } };
+  })();
+
+  // ---------- Editable summary + per-card notes ----------
+  const editableBound = new WeakSet();
+  function enableEditing() {
+    document.querySelectorAll('.thesis, .takeaways, .card-main > ul').forEach(el => {
+      el.contentEditable = 'true';
+      el.spellcheck = false;
+      el.classList.add('editable');
+      if (editableBound.has(el)) return;
+      editableBound.add(el);
+      el.addEventListener('input', () => { summaryEdited = true; });
+    });
+  }
+
+  function escapeHtml(s) {
+    return s.replace(/[&<>]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[ch]));
+  }
+  function formatSpans(escaped) {
+    let h = escaped;
+    h = h.replace(/\[([^\]\n]+)\]\(((?:[^()\n]|\([^()\n]*\))*)\)/g, (_, label, url) => {
+      const raw = url.replace(/&amp;/g, '&');
+      const ok = /^(https?:\/\/|mailto:)/i.test(raw) || !/^[a-z][a-z0-9+.-]*:/i.test(raw);
+      if (!ok || /[\s"<>]/.test(raw)) return label;
+      return `<a href="${raw.replace(/"/g, '')}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+    });
+    h = h.replace(/__([^_\n]+)__/g, '<strong>$1</strong>');
+    h = h.replace(/\*\*([^*\n]+)\*\*/g, '<strong>$1</strong>');
+    h = h.replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, '$1<em>$2</em>');
+    h = h.replace(/(^|\W)\*([^*\n]+)\*(?=\W|$)/g, '$1<em>$2</em>');
+    return h;
+  }
+  function renderInline(escaped) {
+    return escaped.split(/(`[^`\n]+`)/g).map((part, i) => (
+      i % 2 ? `<code>${part.slice(1, -1)}</code>` : formatSpans(part)
+    )).join('');
+  }
+  function renderMarkdown(src) {
+    const text = String(src || '').replace(/\r\n/g, '\n');
+    if (!text.trim()) return '';
+    const fences = [];
+    const stripped = text.replace(/```[^\n`]*\n([\s\S]*?)```/g, (_, code) => {
+      fences.push(`<pre><code>${escapeHtml(code.replace(/\n$/, ''))}</code></pre>`);
+      return `\n\u0000F${fences.length - 1}\u0000\n`;
+    });
+    const lines = stripped.split('\n');
+    const out = [];
+    let i = 0;
+    while (i < lines.length) {
+      const line = lines[i];
+      const fence = line.match(/^\u0000F(\d+)\u0000$/);
+      if (fence) { out.push(fences[+fence[1]]); i++; continue; }
+      if (!line.trim()) { i++; continue; }
+      const heading = line.match(/^(#{1,3})\s+(.+)$/);
+      if (heading) {
+        const level = heading[1].length;
+        out.push(`<h${level}>${renderInline(escapeHtml(heading[2]))}</h${level}>`);
+        i++; continue;
+      }
+      if (/^>\s?/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^>\s?/.test(lines[i])) { buf.push(lines[i].replace(/^>\s?/, '')); i++; }
+        out.push(`<blockquote><p>${renderInline(escapeHtml(buf.join(' ')))}</p></blockquote>`);
+        continue;
+      }
+      if (/^\s*[-*]\s+/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*[-*]\s+/.test(lines[i])) {
+          buf.push(`<li>${renderInline(escapeHtml(lines[i].replace(/^\s*[-*]\s+/, '')))}</li>`); i++;
+        }
+        out.push(`<ul>${buf.join('')}</ul>`); continue;
+      }
+      if (/^\s*\d+[.)]\s+/.test(line)) {
+        const buf = [];
+        while (i < lines.length && /^\s*\d+[.)]\s+/.test(lines[i])) {
+          buf.push(`<li>${renderInline(escapeHtml(lines[i].replace(/^\s*\d+[.)]\s+/, '')))}</li>`); i++;
+        }
+        out.push(`<ol>${buf.join('')}</ol>`); continue;
+      }
+      const buf = [line]; i++;
+      while (i < lines.length && lines[i].trim() && !/^(#{1,3}\s|>\s?|\s*[-*]\s+|\s*\d+[.)]\s+|\u0000F)/.test(lines[i])) {
+        buf.push(lines[i]); i++;
+      }
+      out.push(`<p>${renderInline(escapeHtml(buf.join(' ')))}</p>`);
+    }
+    return out.join('');
+  }
+
+  function openNote(card, focus) {
+    card.classList.add('note-open');
+    const pad = card.querySelector('.note-pad');
+    pad.hidden = false;
+    if (focus) pad.querySelector('.note-input').focus();
+  }
+  function setPreview(pad, on) {
+    const ta = pad.querySelector('.note-input');
+    const preview = pad.querySelector('.note-preview');
+    const btn = pad.querySelector('.note-toggle');
+    if (on) {
+      preview.innerHTML = renderMarkdown(ta.value) || '<p class="note-empty">这里还没有内容</p>';
+      preview.hidden = false; ta.hidden = true;
+      btn.textContent = '编辑'; btn.setAttribute('aria-pressed', 'true');
+    } else {
+      preview.hidden = true; preview.innerHTML = ''; ta.hidden = false;
+      btn.textContent = '预览'; btn.setAttribute('aria-pressed', 'false');
+    }
+  }
+  const notesKey = 'video-digest-notes:' + location.pathname;
+  function collectNotes() {
+    const notes = {};
+    document.querySelectorAll('.note-pad').forEach(pad => {
+      notes[pad.dataset.noteFor] = pad.querySelector('.note-input').value;
+    });
+    return notes;
+  }
+  function readStore() {
+    try { const raw = localStorage.getItem(notesKey); return raw ? JSON.parse(raw) : null; }
+    catch { return null; }
+  }
+  function writeStore(payload) {
+    try { localStorage.setItem(notesKey, JSON.stringify(payload)); } catch { /* file:// often cannot persist */ }
+  }
+  function readEmbedded() {
+    const slot = document.getElementById('card-notes');
+    if (!slot || !slot.textContent.trim()) return { savedAt: 0, notes: {} };
+    try { return JSON.parse(slot.textContent); } catch { return { savedAt: 0, notes: {} }; }
+  }
+  const boundControls = new WeakSet();
+  function mountNotes() {
+    document.querySelectorAll('article.card[id]').forEach(card => {
+      if (!card.querySelector('.note-pad')) {
+        const main = document.createElement('div');
+        main.className = 'card-main';
+        while (card.firstChild) main.appendChild(card.firstChild);
+        const opener = document.createElement('button');
+        opener.type = 'button'; opener.className = 'btn add-note'; opener.textContent = '添加笔记';
+        const pad = document.createElement('aside');
+        pad.className = 'note-pad'; pad.dataset.noteFor = card.id; pad.hidden = true;
+        pad.innerHTML = '<button type="button" class="note-toggle" aria-pressed="false">预览</button>'
+          + '<textarea class="note-input" aria-label="这一节的笔记" placeholder="支持 Markdown，也可以直接写普通文字"></textarea>'
+          + '<div class="note-preview" hidden></div>';
+        card.append(main, opener, pad);
+      }
+      const pad = card.querySelector('.note-pad');
+      const opener = card.querySelector('.add-note');
+      if (opener && !boundControls.has(opener)) {
+        boundControls.add(opener);
+        opener.addEventListener('click', () => openNote(card, true));
+      }
+      const toggle = pad.querySelector('.note-toggle');
+      if (toggle && !boundControls.has(toggle)) {
+        boundControls.add(toggle);
+        toggle.addEventListener('click', () => setPreview(pad, pad.querySelector('.note-input').hidden !== true));
+      }
+    });
+  }
+  function loadNotes() {
+    const embedded = readEmbedded();
+    const draft = readStore();
+    const notes = draft && (draft.savedAt || 0) > (embedded.savedAt || 0) ? (draft.notes || {}) : (embedded.notes || {});
+    document.querySelectorAll('.note-input').forEach(ta => {
+      const pad = ta.closest('.note-pad');
+      const id = pad.dataset.noteFor;
+      if (!notes[id]) return;
+      ta.value = notes[id];
+      openNote(pad.closest('.card'), false);
+    });
+  }
+  function openHandleDb() {
+    return new Promise((resolve, reject) => {
+      const req = indexedDB.open('video-digest-note-dir', 1);
+      req.onupgradeneeded = () => req.result.createObjectStore('kv');
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+  }
+  async function rememberedDir() {
+    try {
+      const db = await openHandleDb();
+      const dir = await new Promise((resolve, reject) => {
+        const req = db.transaction('kv').objectStore('kv').get('dir');
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => reject(req.error);
+      });
+      db.close();
+      if (!dir || !dir.queryPermission) return null;
+      if (await dir.queryPermission({ mode: 'readwrite' }) === 'granted') return dir;
+      if (await dir.requestPermission({ mode: 'readwrite' }) === 'granted') return dir;
+    } catch { /* local file pages often have no directory grant */ }
+    return null;
+  }
+  async function rememberDir(dir) {
+    const db = await openHandleDb();
+    await new Promise((resolve, reject) => {
+      const req = db.transaction('kv', 'readwrite').objectStore('kv').put(dir, 'dir');
+      req.onsuccess = () => resolve();
+      req.onerror = () => reject(req.error);
+    });
+    db.close();
+  }
+  function buildSavedHtml() {
+    const payload = { savedAt: Date.now(), notes: collectNotes() };
+    writeStore(payload);
+    const root = document.documentElement.cloneNode(true);
+    root.querySelector('#panel-map')?.removeAttribute('hidden');
+    root.querySelector('#panel-cards')?.setAttribute('hidden', '');
+    root.querySelectorAll('.tabs [data-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === 'map')));
+    root.querySelectorAll('.card.flash').forEach(c => c.classList.remove('flash'));
+    root.querySelectorAll('.card.note-open').forEach(c => c.classList.remove('note-open'));
+    root.querySelector('#mindmap')?.replaceChildren();
+    root.querySelectorAll('.note-pad').forEach(pad => { pad.hidden = true; });
+    root.querySelectorAll('.note-input').forEach(ta => {
+      ta.hidden = false;
+      ta.textContent = payload.notes[ta.closest('.note-pad').dataset.noteFor] || '';
+    });
+    root.querySelectorAll('.note-preview').forEach(el => { el.hidden = true; el.innerHTML = ''; });
+    root.querySelectorAll('.note-toggle').forEach(btn => { btn.textContent = '预览'; btn.setAttribute('aria-pressed', 'false'); });
+    const slot = root.querySelector('#card-notes');
+    if (slot) slot.textContent = JSON.stringify(payload).replace(/</g, '\\u003c');
+    return '<!doctype html>\n' + root.outerHTML;
+  }
+  async function updateNotes() {
+    const status = document.getElementById('note-status');
+    const show = (text) => { if (status) { status.hidden = false; status.textContent = text; } };
+    const html = buildSavedHtml();
+    if (!window.isSecureContext || !window.showDirectoryPicker) {
+      show('请用 Chrome 或 Edge 打开 note.html。第一次点「更新笔记」时，选择本页所在的文件夹。');
+      return;
+    }
+    try {
+      let dir = await rememberedDir();
+      if (!dir) {
+        show('请选择本页所在的文件夹。笔记会写进里面的 note.html。');
+        dir = await showDirectoryPicker({ id: 'video-digest-note', mode: 'readwrite' });
+        await rememberDir(dir);
+      }
+      const handle = await dir.getFileHandle('note.html', { create: true });
+      const writable = await handle.createWritable();
+      await writable.write(html);
+      await writable.close();
+      show('已更新本文件夹里的 note.html。');
+    } catch (err) {
+      if (err && err.name === 'AbortError') return;
+      show('没能写回 note.html。请改选本页所在的文件夹。');
+    }
+  }
+  mountNotes();
+  enableEditing();
+  loadNotes();
+  document.querySelectorAll('.note-input').forEach(ta => {
+    ta.addEventListener('input', () => writeStore({ savedAt: Date.now(), notes: collectNotes() }));
+  });
+  document.getElementById('save-notes')?.addEventListener('click', () => { updateNotes(); });
+
+  // ---------- Start: open the card in the URL hash, otherwise the mind map ----------
+  const start = location.hash.slice(1);
+  if (start && document.getElementById(start)?.classList.contains('card')) openCard(start);
+  else showTab('map');
+
+  // Print everything expanded.
+  window.addEventListener('beforeprint', () => document.querySelectorAll('details').forEach(d => { d.open = true; }));
+</script>
+</body>
+</html>
